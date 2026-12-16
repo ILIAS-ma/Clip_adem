@@ -56,8 +56,17 @@ class CampaignStats
      */
     public function gather(Campaign $campaign): array
     {
+        // Les clips de la période de la campagne seulement. Les clips non validés restent listés s'ils
+        // ont été soumis depuis son début : la modération de la période en cours ne disparaît pas.
+        [$window, $bindings] = Campaign::postingWindowSql();
+
         $clips = Clip::query()
             ->where('campaign_id', $campaign->getKey())
+            ->where(fn ($q) => $q
+                ->whereRaw($window, $bindings)
+                ->orWhere(fn ($other) => $other
+                    ->where('status', '!=', ClipStatus::Approved)
+                    ->where('submitted_at', '>=', $campaign->starts_at ?? $campaign->created_at)))
             ->with(['user:id,name,pseudo,email', 'socialAccount:id,handle'])
             ->orderBy('submitted_at')
             ->get();
@@ -163,9 +172,14 @@ class CampaignStats
      */
     public function payoutSheet(Campaign $campaign, bool $forClient = false): string
     {
+        // Seulement les clips publiés pendant la période de la campagne : si ses dates ont été changées pour
+        // une nouvelle manche, ceux de la manche précédente ne viennent pas se cumuler.
+        [$window, $bindings] = Campaign::postingWindowSql();
+
         $clips = Clip::query()
             ->where('campaign_id', $campaign->getKey())
             ->where('status', ClipStatus::Approved)
+            ->whereRaw($window, $bindings)
             ->with(['user', 'socialAccount:id,handle'])
             ->get();
 
@@ -182,6 +196,7 @@ class CampaignStats
 
         // Le classement et les gains, pour l'équipe : la place officielle sur un classement, sinon l'ordre des vues.
         $earned = Clip::where('campaign_id', $campaign->getKey())
+            ->whereRaw($window, $bindings)
             ->selectRaw('user_id, SUM(earned_cents) as cents')->groupBy('user_id')->pluck('cents', 'user_id');
         $ranks = [];
         $clipRanks = [];

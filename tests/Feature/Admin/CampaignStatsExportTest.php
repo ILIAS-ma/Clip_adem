@@ -174,6 +174,29 @@ class CampaignStatsExportTest extends TestCase
     }
 
     #[Test]
+    public function the_tables_leave_out_the_clips_of_a_previous_round(): void
+    {
+        config()->set('clipping.posting_window.enforced_from', now()->subYear()->toDateTimeString());
+
+        // Une manche précédente dans la même campagne : publiée avant le début actuel.
+        $this->clip($this->yass, 999_000, ClipStatus::Approved, ['posted_at' => now()->subDays(20)]);
+
+        $stats = app(CampaignStats::class);
+
+        $path = $stats->payoutSheet($this->campaign, forClient: true);
+        $client = $this->read($path)['Form_Responses'];
+        @unlink($path);
+
+        $this->assertSame(['TOTAL', '2 clippeur(s)', 3, 70_900], end($client));
+
+        $path = $stats->export($this->campaign);
+        $sheets = $this->read($path);
+        @unlink($path);
+
+        $this->assertStringNotContainsString('999000', json_encode($sheets['Clips']));
+    }
+
+    #[Test]
     public function the_payment_table_is_for_the_super_admin_only(): void
     {
         $moderator = $this->staff(UserRole::Moderator);
